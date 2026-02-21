@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>婚礼电子相册 - Wedding Gallery</title>
+    <!-- 引入优雅的英文字体和中文字体 -->
+    <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Noto+Serif+SC:wght@300;400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #e8b4b8; /* 玫瑰金/浅粉 */
+            --accent-color: #d4af37; /* 香槟金 */
+            --text-shadow: 2px 2px 8px rgba(0,0,0,0.6);
+            --red-bg: #b3000f;
+            --heart-outline: rgba(255, 255, 255, 0.55);
+            --heart-outline-soft: rgba(255, 255, 255, 0.28);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #111;
+            font-family: 'Noto Serif SC', 'Microsoft YaHei', serif;
+        }
+
+        /* 全屏按钮 */
+        .fullscreen-btn {
+            position: fixed;
+            top: 40px;
+            right: 105px; /* 避开音乐按钮 */
+            width: 50px;
+            height: 50px;
+            background: rgba(255, 255, 255, 0.15);
+            -webkit-backdrop-filter: blur(5px);
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            z-index: 2000;
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.2);
+            font-size: 20px;
+            color: white;
+            transition: all 0.3s ease;
+        }
+
+        .fullscreen-btn:hover {
+            background: rgba(255, 255, 255, 0.3);
+            transform: scale(1.1);
+        }
+
+        .fullscreen-btn.hidden {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        /* 飘落的花瓣/心形动画 - 调整z-index确保在最上层 */
+        .falling-hearts {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 2000;
+        }
+
+        .heart {
+            position: absolute;
+            top: -10%;
+            color: #ffb7b2; /* 浅粉色，在深色背景更明显 */
+            font-size: 20px;
+            animation: fall linear forwards;
+            opacity: 0.8;
+        }
+
+        @keyframes fall {
+            0% { transform: translateY(-10vh) rotate(0deg) scale(1); opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { transform: translateY(110vh) rotate(360deg) scale(0.5); opacity: 0; }
+        }
+
+        /* 萤火虫/光点动画 */
+        .firefly {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: #fff;
+            border-radius: 50%;
+            box-shadow: 0 0 10px #fff, 0 0 20px var(--accent-color);
+            animation: float 5s infinite ease-in-out alternate;
+            opacity: 0.6;
+            z-index: 1999;
+            pointer-events: none;
+        }
+
+        @keyframes float {
+            0% { transform: translateY(0) translateX(0) scale(1); opacity: 0.2; }
+            100% { transform: translateY(-100px) translateX(50px) scale(1.5); opacity: 0.8; }
+        }
+
+        /* 轮播容器 */
+        .slider-container {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .slide {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            -webkit-transform: translate3d(100%, 0, 0);
+            transform: translate3d(100%, 0, 0);
+            -webkit-backface-visibility: hidden;
+            backface-visibility: hidden;
+            z-index: 1;
+            /* 避免过度优化：contain 在部分浏览器/显卡上会导致合成层频繁重建 */
+            will-change: transform;
+        }
+
+        .slide.active {
+            -webkit-transform: translate3d(0, 0, 0);
+            transform: translate3d(0, 0, 0);
+            z-index: 2;
+        }
+
+        .slide.animating {
+            transition: transform 0.8s ease-in-out;
+        }
+
+        /* 模糊背景层：blur 太大时 GPU 压力大，切换会抖/卡。适当降低 */
+        .slide-bg {
+            position: absolute;
+            top: -10%;
+            left: -10%;
+            width: 120%;
+            height: 120%;
+            background-size: cover;
+            background-position: center;
+            filter: blur(16px) brightness(0.35);
+            will-change: transform;
+            -webkit-transform: translate3d(0,0,0);
+            transform: translate3d(0,0,0);
+            -webkit-backface-visibility: hidden;
+            backface-visibility: hidden;
+        }
+
+        /* 增加一层暗色遮罩，让背景更有质感 */
+        .slide-bg::after {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: radial-gradient(circle, transparent 20%, rgba(0,0,0,0.6) 100%);
+        }
+
+        /* 图片内容容器 */
+        .slide-content {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1;
+            padding-bottom: 60px; /* 为底部文字留出空间 */
+        }
+
+        /* 图片通用样式：去掉白边（拍立得边框） */
+        .slide img {
+            position: relative;
+            object-fit: cover;
+            border: 0;
+            border-bottom: 0;
+            box-shadow: 0 25px 50px rgba(0,0,0,0.6);
+            border-radius: 10px;
+            background-color: transparent;
+            transition: transform 0.5s ease;
+            will-change: transform;
+            -webkit-transform: translate3d(0,0,0);
+            transform: translate3d(0,0,0);
+            -webkit-backface-visibility: hidden;
+            backface-visibility: hidden;
+        }
+
+        /* 单图（横屏） */
+        .layout-single img {
+            max-width: 85%;
+            max-height: 75%;
+            animation: zoomEffect 15s linear infinite alternate;
+        }
+
+        /* 双图（竖屏） */
+        .layout-double img {
+            max-width: 40%;
+            max-height: 70%;
+            position: absolute;
+        }
+        .layout-double img:nth-child(1) {
+            left: 8%;
+            transform: translateZ(0) rotate(-6deg);
+            animation: floatLeft 6s ease-in-out infinite alternate;
+        }
+        .layout-double img:nth-child(2) {
+            right: 8%;
+            transform: translateZ(0) rotate(5deg) translateY(20px);
+            animation: floatRight 7s ease-in-out infinite alternate;
+        }
+
+        /* 三图（竖屏） */
+        .layout-triple img {
+            max-width: 28%;
+            max-height: 65%;
+            position: absolute;
+        }
+        .layout-triple img:nth-child(1) {
+            left: 4%;
+            transform: translateZ(0) rotate(-8deg) translateY(10px);
+            animation: floatLeft 6s ease-in-out infinite alternate;
+        }
+        .layout-triple img:nth-child(2) {
+            left: 36%;
+            transform: translateZ(0) rotate(2deg) translateY(-20px);
+            animation: floatCenter 5s ease-in-out infinite alternate;
+            z-index: 2;
+        }
+        .layout-triple img:nth-child(3) {
+            right: 4%;
+            transform: translateZ(0) rotate(7deg) translateY(15px);
+            animation: floatRight 7s ease-in-out infinite alternate;
+        }
+
+        /* 竖图三连页：专用红色背景 + 爱心空心装饰 */
+        .slide.portrait-triple {
+            background: radial-gradient(circle at 50% 30%, #d10016 0%, var(--red-bg) 55%, #7a0009 100%);
+        }
+
+        /* 该页不使用模糊背景层，避免遮罩/重叠 */
+        .slide.portrait-triple .slide-bg {
+            display: none;
+        }
+
+        .slide.portrait-triple::before,
+        .slide.portrait-triple::after {
+            content: '♡';
+            position: absolute;
+            top: 26px;
+            font-size: 120px;
+            line-height: 1;
+            color: transparent;
+            -webkit-text-stroke: 2px var(--heart-outline);
+            opacity: 0.9;
+            pointer-events: none;
+            z-index: 0;
+            filter: drop-shadow(0 10px 18px rgba(0,0,0,0.25));
+        }
+
+        .slide.portrait-triple::before { left: 26px; }
+        .slide.portrait-triple::after { right: 26px; }
+
+        /* 再加一层更淡的小爱心，丰富但不遮挡 */
+        .slide.portrait-triple .corner-hearts {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+        }
+        .slide.portrait-triple .corner-hearts .h {
+            position: absolute;
+            top: 34px;
+            font-size: 56px;
+            line-height: 1;
+            color: transparent;
+            -webkit-text-stroke: 1.5px var(--heart-outline-soft);
+            opacity: 0.9;
+        }
+        .slide.portrait-triple .corner-hearts .h.left { left: 140px; transform: rotate(-12deg); }
+        .slide.portrait-triple .corner-hearts .h.right { right: 140px; transform: rotate(12deg); }
+
+        /* 竖图三连布局：三张图居中水平排布，不遮挡装饰 */
+        .layout-portrait-triple {
+            gap: 26px;
+            padding: 40px 60px 90px;
+        }
+
+        .layout-portrait-triple img {
+            max-width: 26vw;
+            width: 26vw;
+            height: auto;
+            max-height: 72vh;
+            object-fit: cover;
+            position: relative;
+            z-index: 2;
+            border: 0;
+            border-bottom: 0;
+            box-shadow: 0 22px 45px rgba(0,0,0,0.55);
+            border-radius: 12px;
+            background: transparent;
+        }
+
+        /* 入场动画（同一页三张必须同一种）：通过给 slide 加 data-entry / class 控制 */
+        .portrait-triple.entry-fly .layout-portrait-triple img {
+            animation: entryFly 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .portrait-triple.entry-bounce .layout-portrait-triple img {
+            animation: entryBounce 950ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
+        }
+        .portrait-triple.entry-pop .layout-portrait-triple img {
+            animation: entryPop 850ms cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+
+        /* 三张图做轻微 stagger（依然是同一种动画，只是延迟不同更有质感） */
+        .portrait-triple.entry-fly .layout-portrait-triple img:nth-child(1),
+        .portrait-triple.entry-bounce .layout-portrait-triple img:nth-child(1),
+        .portrait-triple.entry-pop .layout-portrait-triple img:nth-child(1) { animation-delay: 0ms; }
+        .portrait-triple.entry-fly .layout-portrait-triple img:nth-child(2),
+        .portrait-triple.entry-bounce .layout-portrait-triple img:nth-child(2),
+        .portrait-triple.entry-pop .layout-portrait-triple img:nth-child(2) { animation-delay: 90ms; }
+        .portrait-triple.entry-fly .layout-portrait-triple img:nth-child(3),
+        .portrait-triple.entry-bounce .layout-portrait-triple img:nth-child(3),
+        .portrait-triple.entry-pop .layout-portrait-triple img:nth-child(3) { animation-delay: 180ms; }
+
+        @keyframes entryFly {
+            0% { transform: translate3d(0, 40px, 0) scale(0.96); opacity: 0; }
+            100% { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+        }
+
+        @keyframes entryBounce {
+            0% { transform: translate3d(0, 60px, 0) scale(0.92); opacity: 0; }
+            60% { transform: translate3d(0, -10px, 0) scale(1.02); opacity: 1; }
+            100% { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+        }
+
+        @keyframes entryPop {
+            0% { transform: translate3d(0, 18px, 0) scale(0.7) rotate(-1deg); opacity: 0; }
+            100% { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); opacity: 1; }
+        }
+
+        /* 图片缓慢缩放特效 (仅单图) */
+        @keyframes zoomEffect {
+            0% { transform: scale(1); }
+            100% { transform: scale(1.05); }
+        }
+
+        /* 悬浮动画 (多图) */
+        @keyframes floatLeft {
+            0% { transform: translateY(0) rotate(-6deg); }
+            100% { transform: translateY(-15px) rotate(-3deg); }
+        }
+        @keyframes floatRight {
+            0% { transform: translateY(20px) rotate(5deg); }
+            100% { transform: translateY(5px) rotate(2deg); }
+        }
+        @keyframes floatCenter {
+            0% { transform: translateY(-20px) rotate(2deg); }
+            100% { transform: translateY(-35px) rotate(-1deg); }
+        }
+
+        /* 覆盖文字层 */
+        .overlay {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            text-align: center;
+            color: white;
+            z-index: 10;
+            text-shadow: var(--text-shadow);
+            background: linear-gradient(to top, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.4) 50%, transparent 100%);
+            padding: 80px 20px 40px 20px;
+            opacity: 0;
+            transform: translateY(30px);
+            transition: opacity 1.2s ease, transform 1.2s ease;
+            pointer-events: none; /* 防止遮挡图片点击 */
+        }
+
+        .slide.active .overlay {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .overlay h2 {
+            font-family: 'Great Vibes', cursive;
+            font-size: 4.5rem;
+            margin-bottom: 5px;
+            color: var(--primary-color);
+            font-weight: normal;
+            letter-spacing: 2px;
+        }
+
+        .overlay h3 {
+            font-size: 2.2rem;
+            margin-bottom: 15px;
+            letter-spacing: 6px;
+            font-weight: 400;
+        }
+
+        .overlay p {
+            font-size: 1.2rem;
+            letter-spacing: 4px;
+            font-weight: 300;
+            color: #eee;
+        }
+
+        /* 控制按钮 */
+        .nav-btn {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            background: rgba(0, 0, 0, 0.2);
+            -webkit-backdrop-filter: blur(4px);
+            backdrop-filter: blur(4px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: white;
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            font-size: 24px;
+            cursor: pointer;
+            z-index: 1000;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .nav-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: translateY(-50%) scale(1.1);
+        }
+
+        .prev-btn { left: 30px; }
+        .next-btn { right: 30px; }
+
+        /* 进度条/指示器 */
+        .indicators {
+            position: absolute;
+            bottom: 25px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 12px;
+            z-index: 1000;
+        }
+
+        .dot {
+            width: 8px;
+            height: 8px;
+            background: rgba(255,255,255,0.3);
+            border-radius: 50%;
+            cursor: pointer;
+            transition: all 0.4s ease;
+            box-shadow: 0 0 5px rgba(0,0,0,0.5);
+        }
+
+        .dot.active {
+            width: 24px;
+            border-radius: 4px;
+            background: var(--primary-color);
+            box-shadow: 0 0 10px var(--primary-color);
+        }
+
+        /* 音乐播放按钮 */
+        .music-btn {
+            position: fixed;
+            top: 40px;
+            right: 40px;
+            width: 50px;
+            height: 50px;
+            background: rgba(255, 255, 255, 0.15);
+            -webkit-backdrop-filter: blur(5px);
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            z-index: 2000;
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.2);
+            font-size: 24px;
+            color: white;
+            transition: all 0.3s ease;
+        }
+        
+        .music-btn:hover {
+            background: rgba(255, 255, 255, 0.3);
+            transform: scale(1.1);
+        }
+
+        .music-btn.playing {
+            animation: spin 4s linear infinite;
+            border-color: var(--primary-color);
+            box-shadow: 0 0 20px var(--primary-color);
+        }
+
+        @keyframes spin {
+            100% { transform: rotate(360deg); }
+        }
+
+    </style>
+</head>
+<body>
+
+    <div class="falling-hearts" id="heartsContainer"></div>
+
+    <!-- 音乐控制 -->
+    <div class="music-btn" id="musicBtn" onclick="toggleMusic()">♫</div>
+
+    <!-- 全屏控制 -->
+    <div class="fullscreen-btn" id="fullscreenBtn" title="全屏">⛶</div>
+
+    <audio id="bgMusic" loop>
+        <!-- <source src="music/wedding.mp3" type="audio/mpeg"> -->
+    </audio>
+
+    <div class="slider-container" id="slider">
+        <!-- 图片将通过 JS 动态插入 -->
+    </div>
+
+    <button class="nav-btn prev-btn" onclick="moveSlide(-1)">❮</button>
+    <button class="nav-btn next-btn" onclick="moveSlide(1)">❯</button>
+
+    <div class="indicators" id="indicators"></div>
+
+    <script>
+        // 配置图片文件列表
+        // 【注意】纯前端无法直接读取本地文件夹。
+        // 你当前 img 目录里的命名是：heng5.jpg、shu1.jpg（没有下划线）。
+        // 原代码生成的是 heng_1.jpg / shu_1.jpg，导致实际文件 404，从而“图片未显示”。
+
+        // ✅ 方案：用一个“清单”数组驱动（推荐做法：你把 img 里有哪些文件就写哪些）
+        // 你也可以继续增加/删除文件名，这里只要与 img 目录一致即可。
+        const imageFiles = [
+            // 横屏
+            'heng5.jpg','heng10.jpg','heng11.jpg','heng12.jpg','heng13.jpg','heng15.jpg','heng20.jpg','heng29.jpg','heng30.jpg',
+            // 竖屏
+            'shu1.jpg','shu2.jpg','shu3.jpg','shu4.jpg','shu6.jpg','shu7.jpg','shu8.jpg','shu9.jpg','shu14.jpg','shu16.jpg','shu17.jpg','shu18.jpg','shu19.jpg','shu21.jpg','shu22.jpg','shu23.jpg','shu24.jpg','shu25.jpg','shu26.jpg','shu27.jpg','shu28.jpg'
+        ];
+
+        // 浪漫文案库
+        const romanticTexts = [
+            "陪伴是最长情的告白",
+            "星光璀璨，不及你眼眸万分之一",
+            "往后余生，风雪是你，平淡是你",
+            "愿得一人心，白首不相离",
+            "你是我一生只会遇见一次的惊喜",
+            "与你共度，才叫人间",
+            "春风十里，不如你",
+            "执子之手，与子偕老",
+            "遇见你，是我最美丽的意外",
+            "山水一程，三生有幸"
+        ];
+
+        // 随机数组顺序
+        function shuffle(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+
+        // 将图片分组：横屏单图；竖屏强制每页 3 张（portrait-triple）
+        function groupImages(files) {
+            const isHeng = (f) => /^heng_?\d+/i.test(f);
+            const isShu  = (f) => /^shu_?\d+/i.test(f);
+
+            const hengFiles = files.filter(isHeng);
+            const shuFiles = files.filter(isShu);
+
+            shuffle(hengFiles);
+            shuffle(shuFiles);
+
+            const groups = [];
+
+            hengFiles.forEach(f => groups.push({ type: 'single', files: [f] }));
+
+            // 竖屏：每页 3 张，不足 3 张则用已有的补齐（循环补齐，保证始终 3 张展示）
+            for (let i = 0; i < shuFiles.length; i += 3) {
+                const slice = shuFiles.slice(i, i + 3);
+                while (slice.length < 3 && shuFiles.length > 0) {
+                    slice.push(shuFiles[(i + slice.length) % shuFiles.length]);
+                }
+                groups.push({ type: 'portrait-triple', files: slice });
+            }
+
+            return shuffle(groups);
+        }
+
+        // 传入所有图片文件进行分组
+        const slideGroups = groupImages(imageFiles);
+
+        const slider = document.getElementById('slider');
+        const indicators = document.getElementById('indicators');
+
+        // 轮播状态（确保这些变量存在，否则自动播放/切换会失效）
+        let currentIndex = 0;
+        let autoPlayInterval;
+        let isAnimating = false;
+
+        // 预加载指定页的图片（避免调用未定义导致整段 JS 中断）
+        function preloadNextGroup(nextIndex) {
+            const group = slideGroups[nextIndex];
+            if (!group) return;
+            group.files.forEach((file) => {
+                const img = new Image();
+                img.src = `img/${file}`;
+                img.onload = async () => {
+                    try { if (img.decode) await img.decode(); } catch (_) { /* ignore */ }
+                };
+            });
+        }
+
+        // 初始化幻灯片
+        function initSlider() {
+            slideGroups.forEach((group, index) => {
+                const slide = document.createElement('div');
+                slide.className = 'slide' + (index === 0 ? ' active' : '');
+                // 首屏必须在可视区域内（使用 translate3d 与 CSS 保持一致）
+                if (index === 0) slide.style.transform = 'translate3d(0,0,0)';
+
+                if (group.type === 'portrait-triple') {
+                    slide.classList.add('portrait-triple');
+
+                    // 右上/左上爱心装饰（额外小心形）
+                    const corner = document.createElement('div');
+                    corner.className = 'corner-hearts';
+                    corner.innerHTML = `<div class="h left">♡</div><div class="h right">♡</div>`;
+                    slide.appendChild(corner);
+
+                    // 竖图三连不加模糊背景
+                } else {
+                    // 模糊背景 (使用组里的第一张图作为背景)
+                    const bg = document.createElement('div');
+                    bg.className = 'slide-bg';
+                    bg.style.backgroundImage = `url('img/${group.files[0]}')`;
+                    slide.appendChild(bg);
+                }
+
+                // 内容容器
+                const content = document.createElement('div');
+                if (group.type === 'portrait-triple') {
+                    content.className = 'slide-content layout-portrait-triple';
+                } else {
+                    content.className = `slide-content layout-${group.type}`;
+                }
+
+                group.files.forEach(file => {
+                    const img = document.createElement('img');
+                    img.src = `img/${file}`;
+                    img.alt = 'Wedding Photo';
+                    img.onerror = function() { this.src = 'https://via.placeholder.com/800x1200?text=Image+Not+Found'; };
+                    content.appendChild(img);
+                });
+
+                slide.appendChild(content);
+
+                // 文字层
+                const overlay = document.createElement('div');
+                overlay.className = 'overlay';
+                if (index === 0) {
+                    overlay.innerHTML = `<h2>Wedding</h2><h3>我们结婚啦</h3><p>2026.05.20</p>`;
+                } else {
+                    const randomText = romanticTexts[Math.floor(Math.random() * romanticTexts.length)];
+                    overlay.innerHTML = `<p>—— ${randomText} ——</p>`;
+                }
+                slide.appendChild(overlay);
+
+                slider.appendChild(slide);
+
+                // 2. 创建指示器（点）
+                const dot = document.createElement('div');
+                dot.className = 'dot' + (index === 0 ? ' active' : '');
+                dot.onclick = () => {
+                    goToSlide(index);
+                    resetAutoPlay();
+                };
+                indicators.appendChild(dot);
+            });
+
+            // 初始化完成后，首屏如果是 portrait-triple，需要应用一次入场动画
+            // （必须放在这里：此时 slider.children 已经创建完）
+            const firstSlide = slider && slider.children && slider.children[0];
+            if (firstSlide) applyPortraitEntryAnimation(firstSlide);
+
+            // 初始化完成后，先预加载下一张
+            preloadNextGroup((currentIndex + 1) % slideGroups.length);
+
+            // 启动自动播放
+            startAutoPlay();
+        }
+
+        function moveSlide(step) {
+            if (isAnimating) return;
+            if (!slideGroups.length) return;
+            const nextIndex = (currentIndex + step + slideGroups.length) % slideGroups.length;
+            goToSlide(nextIndex, step > 0 ? 'right' : 'left');
+            resetAutoPlay();
+        }
+
+        function applyPortraitEntryAnimation(slideEl) {
+            if (!slideEl.classList.contains('portrait-triple')) return;
+            // 每次进入该页都随机一套入场方式（页内三张共享），并强制重播动画
+            const entryList = ['entry-fly', 'entry-bounce', 'entry-pop'];
+
+            // 1) 先移除旧 class
+            slideEl.classList.remove(...entryList);
+
+            // 2) 触发一次 reflow，确保后续同名动画也会重新播放
+            // eslint-disable-next-line no-unused-expressions
+            slideEl.offsetWidth;
+
+            // 3) 重新添加（随机）class
+            const pick = entryList[Math.floor(Math.random() * entryList.length)];
+            slideEl.classList.add(pick);
+
+            // 4) 再触发一次 reflow，保证动画状态干净（部分浏览器更稳）
+            // eslint-disable-next-line no-unused-expressions
+            slideEl.offsetWidth;
+        }
+
+        function goToSlide(targetIndex, direction = null) {
+            if (isAnimating || targetIndex === currentIndex) return;
+            if (!slideGroups.length) return;
+            isAnimating = true;
+
+            const currentSlide = slider.children[currentIndex];
+            const nextSlide = slider.children[targetIndex];
+            if (!currentSlide || !nextSlide) {
+                isAnimating = false;
+                return;
+            }
+
+            if (!direction) direction = targetIndex > currentIndex ? 'right' : 'left';
+
+            preloadNextGroup(targetIndex);
+            applyPortraitEntryAnimation(nextSlide);
+
+            nextSlide.classList.remove('animating');
+            nextSlide.style.transform = direction === 'right' ? 'translate3d(100%,0,0)' : 'translate3d(-100%,0,0)';
+            nextSlide.style.zIndex = '3';
+            currentSlide.style.zIndex = '2';
+
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    currentSlide.classList.add('animating');
+                    nextSlide.classList.add('animating');
+
+                    currentSlide.style.transform = direction === 'right' ? 'translate3d(-100%,0,0)' : 'translate3d(100%,0,0)';
+                    nextSlide.style.transform = 'translate3d(0,0,0)';
+
+                    const dots = document.querySelectorAll('.dot');
+                    if (dots[currentIndex]) dots[currentIndex].classList.remove('active');
+                    if (dots[targetIndex]) dots[targetIndex].classList.add('active');
+
+                    currentIndex = targetIndex;
+
+                    setTimeout(() => {
+                        currentSlide.classList.remove('animating');
+                        nextSlide.classList.remove('animating');
+                        currentSlide.classList.remove('active');
+                        nextSlide.classList.add('active');
+                        currentSlide.style.zIndex = '1';
+                        nextSlide.style.zIndex = '2';
+                        isAnimating = false;
+
+                        preloadNextGroup((currentIndex + 1) % slideGroups.length);
+                    }, 800);
+                });
+            });
+        }
+
+        // 回到 setInterval（轻量、稳定）；避免嵌套 setTimeout 在后台标签页/性能策略下抖动
+        function startAutoPlay() {
+            clearInterval(autoPlayInterval);
+            autoPlayInterval = setInterval(() => moveSlide(1), 5000);
+        }
+
+        function resetAutoPlay() {
+            clearInterval(autoPlayInterval);
+            startAutoPlay();
+        }
+
+        // 直接初始化（取消全量预加载以免启动时卡顿）
+        initSlider();
+
+        // 全屏按钮逻辑：点击后进入全屏并隐藏按钮；按 ESC 退出全屏后按钮自动恢复
+        (function setupFullscreen() {
+            const fullscreenBtn = document.getElementById('fullscreenBtn');
+            const root = document.documentElement;
+
+            function isFullscreen() {
+                return !!document.fullscreenElement;
+            }
+
+            async function enterFullscreen() {
+                try {
+                    await root.requestFullscreen();
+                } catch (e) {
+                    // 某些环境可能不允许全屏
+                    console.error('requestFullscreen failed:', e);
+                }
+            }
+
+            fullscreenBtn.addEventListener('click', async () => {
+                if (isFullscreen()) return;
+                await enterFullscreen();
+                // 进入全屏后，通过 fullscreenchange 再次确认隐藏
+                fullscreenBtn.classList.add('hidden');
+            });
+
+            document.addEventListener('fullscreenchange', () => {
+                if (isFullscreen()) {
+                    fullscreenBtn.classList.add('hidden');
+                } else {
+                    fullscreenBtn.classList.remove('hidden');
+                }
+            });
+        })();
+
+        // 键盘控制
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft') moveSlide(-1);
+            if (e.key === 'ArrowRight') moveSlide(1);
+        });
+
+        // ---------------------------------------------------------
+        // 以下是原有的特效代码（爱心飘落 + 音乐）
+        // ---------------------------------------------------------
+
+        function createHeart() {
+            const heart = document.createElement('div');
+            heart.classList.add('heart');
+            heart.innerHTML = '♥'; 
+            heart.style.left = Math.random() * 100 + 'vw';
+            heart.style.fontSize = (Math.random() * 15 + 10) + 'px'; // 稍微调小一点，更精致
+            const duration = Math.random() * 4 + 4;
+            heart.style.animationDuration = duration + 's';
+            document.getElementById('heartsContainer').appendChild(heart);
+            setTimeout(() => heart.remove(), duration * 1000);
+        }
+        setInterval(createHeart, 600);
+
+        // 萤火虫/光点特效
+        function createFirefly() {
+            const firefly = document.createElement('div');
+            firefly.classList.add('firefly');
+            firefly.style.left = Math.random() * 100 + 'vw';
+            firefly.style.top = Math.random() * 100 + 'vh';
+            const duration = Math.random() * 4 + 3;
+            firefly.style.animationDuration = duration + 's';
+            document.getElementById('heartsContainer').appendChild(firefly);
+            setTimeout(() => firefly.remove(), duration * 1000);
+        }
+        setInterval(createFirefly, 800);
+
+        function toggleMusic() {
+            const musicBtn = document.getElementById('musicBtn');
+            const audio = document.getElementById('bgMusic');
+            
+            if (audio.paused) {
+                // 如果你有音乐文件，请取消注释并确保路径正确
+                // audio.play().catch(e => alert("请先在代码中配置音乐文件路径")); 
+                musicBtn.classList.add('playing');
+                alert("正在尝试播放音乐... (请确保已配置 src)");
+            } else {
+                audio.pause();
+                musicBtn.classList.remove('playing');
+            }
+        }
+    </script>
+</body>
+</html>
